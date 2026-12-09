@@ -1,0 +1,29 @@
+name: zz machine-id bisect (test only)
+on:
+  push:
+    branches: [test/machine-id-bisect]
+jobs:
+  bisect:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Run candidate build commands in lts.20261125 and check /etc/machine-id after each
+        run: |
+          set -u
+          sudo podman pull -q ghcr.io/ublue-os/bluefin:lts.20261125 >/dev/null
+          sudo podman run --rm --network none ghcr.io/ublue-os/bluefin:lts.20261125 bash -c '
+            chk(){ printf "%-60s size=%s %s\n" "$1" "$(stat -c %s /etc/machine-id 2>/dev/null)" "$(cat /etc/machine-id 2>/dev/null)"; }
+            chk start
+            for c in \
+              "systemctl enable flatpark-metadata-sync.timer" \
+              "systemctl is-enabled sshd.service" \
+              "systemctl --global is-enabled gnome-keyring-daemon.service" \
+              "flatpak remote-modify --help" \
+              "gsettings get org.gnome.shell enabled-extensions" \
+              "gsettings get org.gnome.settings-daemon.plugins.media-keys custom-keybindings" \
+              "semodule -l" \
+              "python3 -c \"import setools\"" \
+              "dconf update" \
+              "dnf -y --setopt=install_weak_deps=False install which" \
+              "bootc container lint" ; do
+              eval "$c" >/dev/null 2>&1; chk "$c"
+            done'

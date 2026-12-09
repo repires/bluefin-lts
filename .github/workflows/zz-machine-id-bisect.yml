@@ -19,4 +19,4 @@ jobs:
               eval "$c" 2>&1 | tail -3; chk "$c"
             done
             rpm -q systemd
-'
+            '

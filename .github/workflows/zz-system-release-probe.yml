@@ -1,0 +1,30 @@
+name: zz system-release probe (fork test only)
+on:
+  push:
+    branches: [test/system-release-probe]
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the 90-image-info system-release snippet in centos-bootc:stream10
+        run: |
+          sed -n '/^# bootupd names the firmware boot entry/,/^grep -q/p' build_scripts/90-image-info.sh > snippet.sh
+          cat snippet.sh
+          podman run --rm -v "$PWD/snippet.sh:/snippet.sh:ro,z" quay.io/centos-bootc/centos-bootc:stream10 bash -c '
+            set -xeuo pipefail
+            ls -l /etc/system-release /etc/redhat-release /etc/centos-release
+            IMAGE_PRETTY_NAME="Bluefin LTS" CODE_NAME="Achillobator"
+            MAJOR_VERSION_NUMBER="$(sh -c ". /usr/lib/os-release ; echo \${VERSION_ID%.*}")"
+            source /snippet.sh
+            ls -l /etc/system-release /etc/redhat-release /etc/centos-release
+            cat /etc/system-release /etc/redhat-release /etc/centos-release
+            # bootupd get_system_name(): text before "release", trimmed
+            label="$(sed -E "s/release.*//; s/[[:space:]]+$//" /etc/system-release)"
+            echo "bootupd label: [$label]"; test "$label" = "Bluefin LTS"
+            test "$(cat /etc/redhat-release)" = "CentOS Stream release 10 (Coughlan)"
+            python3 -c "import dnf; b=dnf.Base(); print(\"dnf releasever:\", b.conf.releasever)" 2>/dev/null || dnf --version | head -1
+            dnf -q makecache --refresh >/dev/null && dnf -q --releasever=10 repolist | head -5
+            rpm -E "releasever=%{?releasever} rhel=%{rhel}"
+            rpm -V centos-release || true
+          '

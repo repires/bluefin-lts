@@ -131,6 +131,35 @@ dnf versionlock add glib2 fontconfig
 dnf versionlock add kernel kernel-devel kernel-devel-matched kernel-core kernel-modules kernel-modules-core kernel-modules-extra kernel-uki-virt
 
 dnf -y install "https://dl.fedoraproject.org/pub/epel/epel-release-latest-${MAJOR_VERSION_NUMBER}.noarch.rpm"
+# The EPEL repo files use dnf's ${var:+word} syntax (now ${stream:+s}), which
+# rpm-ostree-countme sends verbatim, so its request 404s. Expand the URLs that
+# use it with dnf's own substitution, so dnf and countme request the same repo.
+python3 - /etc/yum.repos.d/epel*.repo <<'EOF'
+import re
+import sys
+
+import dnf.conf
+import dnf.rpm
+import libdnf.conf
+
+subs = dnf.conf.Conf().substitutions
+subs["releasever"] = dnf.rpm.detect_releasever("/")
+subs.update_from_etc("/")
+for path in sys.argv[1:]:
+    with open(path) as f:
+        text = f.read()
+    text = re.sub(
+        r"(?m)^((?:baseurl|metalink|mirrorlist)\s*=)(.*\$\{.*)$",
+        lambda m: m.group(1) + libdnf.conf.ConfigParser.substitute(m.group(2), subs),
+        text,
+    )
+    with open(path, "w") as f:
+        f.write(text)
+EOF
+if grep -nE '^[^#]*\$\{' /etc/yum.repos.d/epel*.repo; then
+	echo "EPEL repo files still contain \${...} expressions that rpm-ostree cannot expand" >&2
+	exit 1
+fi
 dnf config-manager --set-enabled crb
 
 # Multimidia codecs
